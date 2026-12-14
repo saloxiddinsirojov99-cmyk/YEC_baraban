@@ -8,8 +8,12 @@ function run(cmd) {
 run("npx prisma generate");
 
 if (process.env.DATABASE_URL && process.env.VERCEL === "1") {
-  console.log("Running prisma migrate deploy on Vercel...");
-  run("npx prisma migrate deploy");
+  try {
+    console.log("Running prisma migrate deploy on Vercel...");
+    run("npx prisma migrate deploy");
+  } catch (err) {
+    console.warn("Warning: prisma migrate deploy skipped or failed during build:", err?.message || err);
+  }
 }
 
 run("npx next build");
