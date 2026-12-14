@@ -1,0 +1,34 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Admin {
+  id           String @id @default(cuid())
+  phone        String @unique
+  passwordHash String
+}
+
+model Prize {
+  id             String        @id @default(cuid())
+  name           String
+  initialCount   Int
+  remainingCount Int
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  drawHistories  DrawHistory[]
+}
+
+model DrawHistory {
+  id                String   @id @default(cuid())
+  prizeId           String?
+  prize             Prize?   @relation(fields: [prizeId], references: [id], onDelete: SetNull)
+  prizeNameSnapshot String
+  createdAt         DateTime @default(now())
+
+  @@index([createdAt(sort: Desc)])
+}
