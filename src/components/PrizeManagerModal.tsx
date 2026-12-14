@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Plus, Trash2, Save, X, Loader2, Gift, Sparkles } from "lucide-react";
+import { Plus, Trash2, Save, X, Gift, Sparkles } from "lucide-react";
+import { generateId } from "@/lib/raffle-engine";
 import type { PrizeItem } from "@/types/raffle";
 
 interface PrizeManagerModalProps {
@@ -36,14 +37,12 @@ export function PrizeManagerModal({
   const [newCount, setNewCount] = useState("1");
   const [editingCounts, setEditingCounts] = useState<Record<string, string>>({});
   const [editingNames, setEditingNames] = useState<Record<string, string>>({});
-  const [savingId, setSavingId] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function addDraftRow() {
     setDrafts((prev) => [
       ...prev,
-      { tempId: String(Date.now() + Math.random()), name: "", count: "1" },
+      { tempId: generateId(), name: "", count: "1" },
     ]);
   }
 
@@ -51,7 +50,7 @@ export function PrizeManagerModal({
     setDrafts((prev) => (prev.length > 1 ? prev.filter((r) => r.tempId !== tempId) : prev));
   }
 
-  async function handleSaveInitialSetup(e: React.FormEvent) {
+  function handleSaveInitialSetup(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
 
@@ -65,126 +64,96 @@ export function PrizeManagerModal({
     }
 
     for (const item of cleaned) {
-      if (!Number.isInteger(item.count) || item.count < 1) {
-        setError(`"${item.name}" uchun count kamida 1 bo'lishi kerak.`);
+      if (item.name.length > 80) {
+        setError(`"${item.name}" nomi 80 belgidan oshmasligi kerak.`);
+        return;
+      }
+      if (!Number.isInteger(item.count) || item.count < 1 || item.count > 10000) {
+        setError(`"${item.name}" uchun count 1 dan 10000 gacha butun son bo'lishi kerak.`);
         return;
       }
     }
 
-    setSubmitting(true);
-    try {
-      const res = await fetch("/api/prizes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prizes: cleaned }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data?.error || "Saqlashda xatolik yuz berdi.");
-        setSubmitting(false);
-        return;
-      }
+    const now = new Date().toISOString();
+    const created: PrizeItem[] = cleaned.map((item) => ({
+      id: generateId(),
+      name: item.name,
+      initialCount: item.count,
+      remainingCount: item.count,
+      createdAt: now,
+      updatedAt: now,
+    }));
 
-      onPrizesUpdated([...prizes, ...(data.prizes || [])]);
-      setSubmitting(false);
-      onClose();
-    } catch {
-      setError("Server bilan aloqa xatosi.");
-      setSubmitting(false);
-    }
+    onPrizesUpdated([...prizes, ...created]);
+    onClose();
   }
 
-  async function handleAddSingle(e: React.FormEvent) {
+  function handleAddSingle(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     const trimmed = newName.trim();
     const parsedCount = Number(newCount);
 
-    if (!trimmed) {
-      setError("Sovg'a nomini kiriting.");
+    if (!trimmed || trimmed.length > 80) {
+      setError("Sovg'a nomi 1 dan 80 belgigacha bo'lishi kerak.");
       return;
     }
-    if (!Number.isInteger(parsedCount) || parsedCount < 1) {
-      setError("Count kamida 1 bo'lishi kerak.");
+    if (!Number.isInteger(parsedCount) || parsedCount < 1 || parsedCount > 10000) {
+      setError("Count 1 dan 10000 gacha butun son bo'lishi kerak.");
       return;
     }
 
-    setSubmitting(true);
-    try {
-      const res = await fetch("/api/prizes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: trimmed, count: parsedCount }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data?.error || "Sovg'a qo'shishda xatolik.");
-        setSubmitting(false);
-        return;
-      }
-      onPrizesUpdated([...prizes, ...(data.prizes || [])]);
-      setNewName("");
-      setNewCount("1");
-      setSubmitting(false);
-    } catch {
-      setError("Server bilan aloqa xatosi.");
-      setSubmitting(false);
-    }
+    const now = new Date().toISOString();
+    const created: PrizeItem = {
+      id: generateId(),
+      name: trimmed,
+      initialCount: parsedCount,
+      remainingCount: parsedCount,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    onPrizesUpdated([...prizes, created]);
+    setNewName("");
+    setNewCount("1");
   }
 
-  async function handleUpdatePrize(id: string) {
+  function handleUpdatePrize(id: string) {
     setError(null);
     const current = prizes.find((p) => p.id === id);
-    const name = (editingNames[id] ?? current?.name ?? "").trim();
-    const count = Number(editingCounts[id] ?? current?.remainingCount ?? 0);
+    if (!current) return;
 
-    if (!name) {
-      setError("Sovg'a nomi bo'sh bo'lmasligi kerak.");
+    const name = (editingNames[id] ?? current.name).trim();
+    const count = Number(editingCounts[id] ?? current.remainingCount);
+
+    if (!name || name.length > 80) {
+      setError("Sovg'a nomi 1 dan 80 belgigacha bo'lishi kerak.");
       return;
     }
-    if (!Number.isInteger(count) || count < 0) {
+    if (!Number.isInteger(count) || count < 0 || count > 10000) {
       setError("Count 0 yoki undan katta butun son bo'lishi kerak.");
       return;
     }
 
-    setSavingId(id);
-    try {
-      const res = await fetch(`/api/prizes/${id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, remainingCount: count }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data?.error || "Yangilashda xatolik.");
-        setSavingId(null);
-        return;
-      }
-      onPrizesUpdated(prizes.map((p) => (p.id === id ? data.prize : p)));
-      setSavingId(null);
-    } catch {
-      setError("Server bilan aloqa xatosi.");
-      setSavingId(null);
-    }
+    const now = new Date().toISOString();
+    onPrizesUpdated(
+      prizes.map((p) =>
+        p.id === id
+          ? {
+              ...p,
+              name,
+              remainingCount: count,
+              initialCount: count > p.initialCount ? count : p.initialCount,
+              updatedAt: now,
+            }
+          : p
+      )
+    );
   }
 
-  async function handleDeletePrize(id: string) {
+  function handleDeletePrize(id: string) {
     setError(null);
-    setSavingId(id);
-    try {
-      const res = await fetch(`/api/prizes/${id}`, { method: "DELETE" });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setError(data?.error || "O'chirishda xatolik.");
-        setSavingId(null);
-        return;
-      }
-      onPrizesUpdated(prizes.filter((p) => p.id !== id));
-      setSavingId(null);
-    } catch {
-      setError("Server bilan aloqa xatosi.");
-      setSavingId(null);
-    }
+    onPrizesUpdated(prizes.filter((p) => p.id !== id));
   }
 
   return (
@@ -306,20 +275,10 @@ export function PrizeManagerModal({
                   <div className="pt-3 border-t border-slate-800/80">
                     <button
                       type="submit"
-                      disabled={submitting}
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 px-5 py-3.5 text-sm sm:text-base font-bold text-slate-950 shadow-[0_10px_25px_rgba(245,158,11,0.3)] hover:brightness-105 disabled:opacity-60 transition cursor-pointer"
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 px-5 py-3.5 text-sm sm:text-base font-bold text-slate-950 shadow-[0_10px_25px_rgba(245,158,11,0.3)] hover:brightness-105 transition cursor-pointer"
                     >
-                      {submitting ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Saqlanmoqda...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles className="w-4 h-4" />
-                          <span>Saqlash va Barabanni Boshlash</span>
-                        </>
-                      )}
+                      <Sparkles className="w-4 h-4" />
+                      <span>Saqlash va Barabanni Boshlash</span>
                     </button>
                   </div>
                 </form>
@@ -348,14 +307,9 @@ export function PrizeManagerModal({
                       />
                       <button
                         type="submit"
-                        disabled={submitting}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-50 transition cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-300 transition cursor-pointer"
                       >
-                        {submitting ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Plus className="w-4 h-4" />
-                        )}
+                        <Plus className="w-4 h-4" />
                         <span className="hidden sm:inline">Qo&apos;shish</span>
                       </button>
                     </div>
@@ -372,62 +326,53 @@ export function PrizeManagerModal({
                       </p>
                     ) : (
                       <div className="space-y-2">
-                        {prizes.map((p) => {
-                          const isBusy = savingId === p.id;
-                          return (
-                            <div
-                              key={p.id}
-                              className="grid grid-cols-[1fr_72px_36px_36px] sm:grid-cols-[1fr_84px_38px_38px] gap-2 items-center rounded-2xl border border-slate-800 bg-slate-900/50 p-2"
+                        {prizes.map((p) => (
+                          <div
+                            key={p.id}
+                            className="grid grid-cols-[1fr_72px_36px_36px] sm:grid-cols-[1fr_84px_38px_38px] gap-2 items-center rounded-2xl border border-slate-800 bg-slate-900/50 p-2"
+                          >
+                            <input
+                              type="text"
+                              value={editingNames[p.id] ?? p.name}
+                              onChange={(e) =>
+                                setEditingNames((prev) => ({
+                                  ...prev,
+                                  [p.id]: e.target.value,
+                                }))
+                              }
+                              className="w-full rounded-lg border border-slate-700/70 bg-slate-950/70 px-2.5 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-amber-400"
+                            />
+                            <input
+                              type="number"
+                              min={0}
+                              max={10000}
+                              value={editingCounts[p.id] ?? String(p.remainingCount)}
+                              onChange={(e) =>
+                                setEditingCounts((prev) => ({
+                                  ...prev,
+                                  [p.id]: e.target.value,
+                                }))
+                              }
+                              className="w-full rounded-lg border border-slate-700/70 bg-slate-950/70 px-2 py-2 text-xs sm:text-sm text-center text-amber-300 font-semibold focus:outline-none focus:border-amber-400"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleUpdatePrize(p.id)}
+                              title="Saqlash"
+                              className="h-9 w-9 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25 flex items-center justify-center transition cursor-pointer"
                             >
-                              <input
-                                type="text"
-                                value={editingNames[p.id] ?? p.name}
-                                onChange={(e) =>
-                                  setEditingNames((prev) => ({
-                                    ...prev,
-                                    [p.id]: e.target.value,
-                                  }))
-                                }
-                                className="w-full rounded-lg border border-slate-700/70 bg-slate-950/70 px-2.5 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-amber-400"
-                              />
-                              <input
-                                type="number"
-                                min={0}
-                                max={10000}
-                                value={editingCounts[p.id] ?? String(p.remainingCount)}
-                                onChange={(e) =>
-                                  setEditingCounts((prev) => ({
-                                    ...prev,
-                                    [p.id]: e.target.value,
-                                  }))
-                                }
-                                className="w-full rounded-lg border border-slate-700/70 bg-slate-950/70 px-2 py-2 text-xs sm:text-sm text-center text-amber-300 font-semibold focus:outline-none focus:border-amber-400"
-                              />
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => handleUpdatePrize(p.id)}
-                                title="Saqlash"
-                                className="h-9 w-9 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25 flex items-center justify-center disabled:opacity-50 transition cursor-pointer"
-                              >
-                                {isBusy ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <Save className="w-3.5 h-3.5" />
-                                )}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => handleDeletePrize(p.id)}
-                                title="O'chirish"
-                                className="h-9 w-9 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-300 hover:bg-rose-500/25 flex items-center justify-center disabled:opacity-50 transition cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          );
-                        })}
+                              <Save className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePrize(p.id)}
+                              title="O'chirish"
+                              className="h-9 w-9 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-300 hover:bg-rose-500/25 flex items-center justify-center transition cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>

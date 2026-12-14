@@ -4,18 +4,15 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/vercel-build.mjs",
+    "build": "next build",
     "start": "next start",
-    "lint": "eslint",
-    "postinstall": "prisma generate"
+    "lint": "eslint"
   },
   "dependencies": {
-    "@prisma/client": "^6.19.3",
     "canvas-confetti": "^1.9.4",
     "framer-motion": "^15.0.2",
     "lucide-react": "^1.91.0",
     "next": "16.5.1",
-    "prisma": "^6.19.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -29,7 +26,6 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
     "tailwindcss": "4.3.3",
-    "tsx": "^4.23.16",
     "typescript": "^5"
   }
 }

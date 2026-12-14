@@ -11,17 +11,22 @@ import {
   Loader2,
   PackageCheck,
   Repeat,
+  Trash2,
 } from "lucide-react";
 import { YecLogo } from "@/components/YecLogo";
 import { LuckyWheel3D } from "@/components/LuckyWheel3D";
 import { WinnerModal } from "@/components/WinnerModal";
 import { PrizeManagerModal } from "@/components/PrizeManagerModal";
+import {
+  cryptoRandomInt,
+  generateId,
+  loadHistoryFromStorage,
+  loadPrizesFromStorage,
+  pickWeightedWinner,
+  saveHistoryToStorage,
+  savePrizesToStorage,
+} from "@/lib/raffle-engine";
 import type { DrawHistoryItem, PrizeItem } from "@/types/raffle";
-
-interface LuckyDrumDashboardProps {
-  initialPrizes: PrizeItem[];
-  initialHistory: DrawHistoryItem[];
-}
 
 interface PendingSpinResult {
   winner: {
@@ -44,19 +49,15 @@ function formatDate(iso: string): string {
   return `${day}.${month}.${year} ${hours}:${mins}`;
 }
 
-export function LuckyDrumDashboard({
-  initialPrizes,
-  initialHistory,
-}: LuckyDrumDashboardProps) {
-  const [prizes, setPrizes] = useState<PrizeItem[]>(initialPrizes);
-  const [history, setHistory] = useState<DrawHistoryItem[]>(initialHistory);
+export function LuckyDrumDashboard() {
+  const [prizes, setPrizes] = useState<PrizeItem[]>(() => loadPrizesFromStorage());
+  const [history, setHistory] = useState<DrawHistoryItem[]>(() => loadHistoryFromStorage());
   const [allowRepeat, setAllowRepeat] = useState<boolean>(false);
 
   // Snapshot of prizes shown on the wheel while a spin is in flight
   const [spinningSnapshot, setSpinningSnapshot] = useState<PrizeItem[] | null>(null);
   const [rotation, setRotation] = useState<number>(0);
   const [isSpinning, setIsSpinning] = useState<boolean>(false);
-  const [isRequestingSpin, setIsRequestingSpin] = useState<boolean>(false);
   const [highlightedPrizeId, setHighlightedPrizeId] = useState<string | null>(null);
   const [winnerModalData, setWinnerModalData] = useState<{
     id: string;
@@ -64,11 +65,23 @@ export function LuckyDrumDashboard({
     remainingCount: number;
   } | null>(null);
 
-  const [managerOpen, setManagerOpen] = useState<boolean>(initialPrizes.length === 0);
+  const [managerOpen, setManagerOpen] = useState<boolean>(
+    () => loadPrizesFromStorage().length === 0
+  );
   const [error, setError] = useState<string | null>(null);
 
   const spinLockRef = useRef<boolean>(false);
   const pendingResultRef = useRef<PendingSpinResult | null>(null);
+
+  function updatePrizes(nextPrizes: PrizeItem[]) {
+    setPrizes(nextPrizes);
+    savePrizesToStorage(nextPrizes);
+  }
+
+  function clearHistory() {
+    setHistory([]);
+    saveHistoryToStorage([]);
+  }
 
   const activePrizes = useMemo(
     () => prizes.filter((p) => p.remainingCount > 0),
@@ -108,78 +121,65 @@ export function LuckyDrumDashboard({
     }, 220);
   }
 
-  async function handleSpin() {
-    if (spinLockRef.current || isSpinning || isRequestingSpin) return;
+  function handleSpin() {
+    if (spinLockRef.current || isSpinning) return;
     if (activePrizes.length === 0) {
       setError("Barabanda faol sovg'alar qolmadi. Yangi sovg'a qo'shing.");
+      return;
+    }
+
+    const chosen = pickWeightedWinner(activePrizes);
+    if (!chosen) {
+      setError("Barabanda faol sovg'alar qolmadi.");
       return;
     }
 
     spinLockRef.current = true;
     setError(null);
     setHighlightedPrizeId(null);
-    setIsRequestingSpin(true);
 
-    // Freeze current wheel segments for the duration of this spin
     const currentWheel = [...activePrizes];
     setSpinningSnapshot(currentWheel);
 
-    try {
-      const res = await fetch("/api/draw/spin", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ allowRepeat }),
-      });
-      const data = await res.json().catch(() => ({}));
+    const winnerIdx = currentWheel.findIndex((p) => p.id === chosen.id);
+    const nextRemaining = allowRepeat
+      ? chosen.remainingCount
+      : Math.max(0, chosen.remainingCount - 1);
 
-      if (!res.ok) {
-        setError(data?.error || "Barabanni aylantirishda xatolik yuz berdi.");
-        setSpinningSnapshot(null);
-        setIsRequestingSpin(false);
-        spinLockRef.current = false;
-        return;
-      }
+    const historyItem: DrawHistoryItem = {
+      id: generateId(),
+      prizeId: chosen.id,
+      prizeNameSnapshot: chosen.name,
+      createdAt: new Date().toISOString(),
+    };
 
-      const result = data as PendingSpinResult;
-      const winnerIdx = currentWheel.findIndex((p) => p.id === result.winner.id);
+    pendingResultRef.current = {
+      winner: {
+        id: chosen.id,
+        name: chosen.name,
+        initialCount: chosen.initialCount,
+        remainingCount: nextRemaining,
+      },
+      history: historyItem,
+    };
 
-      if (winnerIdx === -1) {
-        // Fallback: refresh prizes from server if client list was out of sync
-        const pRes = await fetch("/api/prizes");
-        if (pRes.ok) {
-          const pData = await pRes.json();
-          setPrizes(pData.prizes || []);
-        }
-        setSpinningSnapshot(null);
-        setIsRequestingSpin(false);
-        spinLockRef.current = false;
-        return;
-      }
+    const sliceAngle = 360 / currentWheel.length;
+    const centerAngle = (winnerIdx + 0.5) * sliceAngle;
+    const targetMod = (360 - centerAngle + 360) % 360;
 
-      pendingResultRef.current = result;
+    // CSPRNG-based subtle organic offset inside segment
+    const maxOffset = Math.floor(Math.min(10, sliceAngle * 0.22));
+    const safeOffset =
+      currentWheel.length > 1 && maxOffset > 0
+        ? cryptoRandomInt(maxOffset * 2 + 1) - maxOffset
+        : 0;
 
-      const sliceAngle = 360 / currentWheel.length;
-      const centerAngle = (winnerIdx + 0.5) * sliceAngle;
-      const targetMod = (360 - centerAngle + 360) % 360;
+    const currentMod = ((rotation % 360) + 360) % 360;
+    const deltaMod = (targetMod - currentMod + 360) % 360;
+    const nextRotation = rotation + 6 * 360 + deltaMod + safeOffset;
 
-      // Subtle safe offset inside segment so it doesn't land identically every time
-      const maxOffset = Math.min(10, sliceAngle * 0.22);
-      const safeOffset =
-        currentWheel.length > 1 ? (Math.random() * 2 - 1) * maxOffset : 0;
-
-      const currentMod = ((rotation % 360) + 360) % 360;
-      const deltaMod = (targetMod - currentMod + 360) % 360;
-      const nextRotation = rotation + 6 * 360 + deltaMod + safeOffset;
-
-      setIsRequestingSpin(false);
-      setIsSpinning(true);
-      setRotation(nextRotation);
-    } catch {
-      setError("Server bilan aloqa uzildi. Qayta urinib ko'ring.");
-      setSpinningSnapshot(null);
-      setIsRequestingSpin(false);
-      spinLockRef.current = false;
-    }
+    setIsSpinning(true);
+    setRotation(nextRotation);
   }
 
   function handleSpinAnimationComplete() {
@@ -195,15 +195,21 @@ export function LuckyDrumDashboard({
     setHighlightedPrizeId(result.winner.id);
     fireConfetti();
 
-    // Update prizes & history immediately after wheel stops
-    setPrizes((prev) =>
-      prev.map((p) =>
-        p.id === result.winner.id
-          ? { ...p, remainingCount: result.winner.remainingCount }
-          : p
-      )
+    const nextPrizes = prizes.map((p) =>
+      p.id === result.winner.id
+        ? {
+            ...p,
+            remainingCount: result.winner.remainingCount,
+            updatedAt: new Date().toISOString(),
+          }
+        : p
     );
-    setHistory((prev) => [result.history, ...prev]);
+    const nextHistory = [result.history, ...history].slice(0, 100);
+
+    setPrizes(nextPrizes);
+    savePrizesToStorage(nextPrizes);
+    setHistory(nextHistory);
+    saveHistoryToStorage(nextHistory);
 
     setTimeout(() => {
       setWinnerModalData({
@@ -247,7 +253,7 @@ export function LuckyDrumDashboard({
 
             <button
               type="button"
-              disabled={isSpinning || isRequestingSpin}
+              disabled={isSpinning}
               onClick={() => setManagerOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/35 bg-slate-900/80 px-3 py-2 text-xs sm:text-sm font-semibold text-amber-200 hover:bg-amber-500/15 disabled:opacity-50 transition cursor-pointer"
             >
@@ -273,7 +279,6 @@ export function LuckyDrumDashboard({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
           {/* Center Stage: 3D Drum + SPIN */}
           <section className="lg:col-span-7 xl:col-span-8 flex flex-col items-center justify-center py-2 sm:py-4">
-            {/* Hero Brand Crest above Drum */}
             <div className="flex flex-col items-center text-center mb-4 sm:mb-6">
               <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-[#0b1120]/80 px-3.5 py-1 text-[11px] sm:text-xs font-semibold uppercase tracking-[0.18em] text-amber-300 mb-2">
                 <span>Omadli Baraban</span>
@@ -295,10 +300,10 @@ export function LuckyDrumDashboard({
               <button
                 type="button"
                 onClick={handleSpin}
-                disabled={isSpinning || isRequestingSpin || activePrizes.length === 0}
+                disabled={isSpinning || activePrizes.length === 0}
                 className="w-full relative group inline-flex items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-500 px-8 py-4 sm:py-4.5 text-base sm:text-lg font-extrabold tracking-[0.14em] text-slate-950 shadow-[0_14px_40px_rgba(245,158,11,0.42),inset_0_2px_2px_rgba(255,255,255,0.65)] hover:brightness-105 active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed transition cursor-pointer"
               >
-                {isRequestingSpin || isSpinning ? (
+                {isSpinning ? (
                   <>
                     <Loader2 className="w-5 h-5 animate-spin" />
                     <span>AYLANMOQDA...</span>
@@ -314,7 +319,7 @@ export function LuckyDrumDashboard({
               <button
                 type="button"
                 onClick={() => setAllowRepeat((prev) => !prev)}
-                disabled={isSpinning || isRequestingSpin}
+                disabled={isSpinning}
                 className={`inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-medium transition cursor-pointer ${
                   allowRepeat
                     ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
@@ -420,7 +425,19 @@ export function LuckyDrumDashboard({
                     Yutuqlar tarixi
                   </h2>
                 </div>
-                <span className="text-xs text-slate-400">{history.length} ta</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-slate-400">{history.length} ta</span>
+                  {history.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={clearHistory}
+                      title="Tarixni tozalash"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 transition cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               {history.length === 0 ? (
@@ -468,7 +485,7 @@ export function LuckyDrumDashboard({
         isFirstSetup={prizes.length === 0}
         prizes={prizes}
         onClose={() => setManagerOpen(false)}
-        onPrizesUpdated={(next) => setPrizes(next)}
+        onPrizesUpdated={updatePrizes}
       />
     </div>
   );
