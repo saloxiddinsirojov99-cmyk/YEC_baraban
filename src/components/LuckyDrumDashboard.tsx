@@ -5,10 +5,8 @@ import confetti from "canvas-confetti";
 import {
   Gift,
   History,
-  RotateCw,
   Settings2,
   AlertCircle,
-  Loader2,
   PackageCheck,
   Repeat,
   Trash2,
@@ -291,31 +289,14 @@ export function LuckyDrumDashboard() {
               prizes={wheelPrizes}
               rotation={rotation}
               isSpinning={isSpinning}
+              canSpin={activePrizes.length > 0}
               highlightedPrizeId={highlightedPrizeId}
+              onSpin={handleSpin}
               onSpinComplete={handleSpinAnimationComplete}
             />
 
-            {/* SPIN Button */}
-            <div className="mt-6 sm:mt-8 w-full max-w-xs sm:max-w-sm flex flex-col items-center gap-3">
-              <button
-                type="button"
-                onClick={handleSpin}
-                disabled={isSpinning || activePrizes.length === 0}
-                className="w-full relative group inline-flex items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-500 px-8 py-4 sm:py-4.5 text-base sm:text-lg font-extrabold tracking-[0.14em] text-slate-950 shadow-[0_14px_40px_rgba(245,158,11,0.42),inset_0_2px_2px_rgba(255,255,255,0.65)] hover:brightness-105 active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed transition cursor-pointer"
-              >
-                {isSpinning ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    <span>AYLANMOQDA...</span>
-                  </>
-                ) : (
-                  <>
-                    <RotateCw className="w-5 h-5 transition-transform group-hover:rotate-90 duration-300" />
-                    <span>SPIN</span>
-                  </>
-                )}
-              </button>
-
+            {/* Compact Repeat Toggle (no SPIN button) */}
+            <div className="mt-4 sm:mt-5 flex flex-col items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setAllowRepeat((prev) => !prev)}

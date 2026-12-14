@@ -9,7 +9,9 @@ interface LuckyWheel3DProps {
   prizes: PrizeItem[];
   rotation: number;
   isSpinning: boolean;
+  canSpin: boolean;
   highlightedPrizeId: string | null;
+  onSpin: () => void;
   onSpinComplete: () => void;
 }
 
@@ -53,7 +55,9 @@ export function LuckyWheel3D({
   prizes,
   rotation,
   isSpinning,
+  canSpin,
   highlightedPrizeId,
+  onSpin,
   onSpinComplete,
 }: LuckyWheel3DProps) {
   const count = prizes.length;
@@ -77,8 +81,24 @@ export function LuckyWheel3D({
     return 9;
   }, [count]);
 
+  const interactive = canSpin && !isSpinning;
+
   return (
-    <div className="relative w-full max-w-[330px] sm:max-w-[430px] md:max-w-[490px] xl:max-w-[540px] 2xl:max-w-[600px] aspect-square mx-auto select-none">
+    <button
+      type="button"
+      onClick={() => {
+        if (interactive) onSpin();
+      }}
+      disabled={!interactive}
+      aria-label="Barabanni aylantirish"
+      className={`group relative block w-full max-w-[330px] sm:max-w-[430px] md:max-w-[490px] xl:max-w-[540px] 2xl:max-w-[600px] aspect-square mx-auto select-none rounded-full focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-400/60 transition-transform duration-200 touch-manipulation ${
+        interactive
+          ? "cursor-pointer hover:scale-[1.015] active:scale-[0.985]"
+          : isSpinning
+            ? "cursor-wait"
+            : "cursor-not-allowed"
+      }`}
+    >
       {/* Ambient 3D floor / stage glow */}
       <div
         aria-hidden="true"
@@ -297,6 +317,6 @@ export function LuckyWheel3D({
           </div>
         </div>
       </div>
-    </div>
+    </button>
   );
 }
