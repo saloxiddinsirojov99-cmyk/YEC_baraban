@@ -6,8 +6,6 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const envConfigured = {
     databaseUrl: Boolean(process.env.DATABASE_URL),
-    adminPhone: Boolean(process.env.ADMIN_PHONE),
-    adminPasswordHash: Boolean(process.env.ADMIN_PASSWORD_HASH),
     sessionSecret: Boolean(process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16),
   };
 
@@ -20,8 +18,6 @@ export async function GET() {
       await prisma.$queryRaw`SELECT 1`;
       dbConnected = true;
 
-      // Verify core tables exist
-      await prisma.admin.count();
       await prisma.prize.count();
       await prisma.drawHistory.count();
       tablesReady = true;
@@ -32,12 +28,7 @@ export async function GET() {
     dbError = "DATABASE_URL is not configured";
   }
 
-  const healthy =
-    dbConnected &&
-    tablesReady &&
-    envConfigured.adminPhone &&
-    envConfigured.adminPasswordHash &&
-    envConfigured.sessionSecret;
+  const healthy = dbConnected && tablesReady;
 
   return NextResponse.json(
     {

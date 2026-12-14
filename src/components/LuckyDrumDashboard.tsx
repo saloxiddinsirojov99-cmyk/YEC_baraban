@@ -1,17 +1,16 @@
 "use client";
 
 import React, { useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import confetti from "canvas-confetti";
 import {
   Gift,
   History,
-  LogOut,
   RotateCw,
   Settings2,
   AlertCircle,
   Loader2,
   PackageCheck,
+  Repeat,
 } from "lucide-react";
 import { YecLogo } from "@/components/YecLogo";
 import { LuckyWheel3D } from "@/components/LuckyWheel3D";
@@ -49,10 +48,9 @@ export function LuckyDrumDashboard({
   initialPrizes,
   initialHistory,
 }: LuckyDrumDashboardProps) {
-  const router = useRouter();
-
   const [prizes, setPrizes] = useState<PrizeItem[]>(initialPrizes);
   const [history, setHistory] = useState<DrawHistoryItem[]>(initialHistory);
+  const [allowRepeat, setAllowRepeat] = useState<boolean>(false);
 
   // Snapshot of prizes shown on the wheel while a spin is in flight
   const [spinningSnapshot, setSpinningSnapshot] = useState<PrizeItem[] | null>(null);
@@ -68,7 +66,6 @@ export function LuckyDrumDashboard({
 
   const [managerOpen, setManagerOpen] = useState<boolean>(initialPrizes.length === 0);
   const [error, setError] = useState<string | null>(null);
-  const [loggingOut, setLoggingOut] = useState<boolean>(false);
 
   const spinLockRef = useRef<boolean>(false);
   const pendingResultRef = useRef<PendingSpinResult | null>(null);
@@ -128,13 +125,12 @@ export function LuckyDrumDashboard({
     setSpinningSnapshot(currentWheel);
 
     try {
-      const res = await fetch("/api/draw/spin", { method: "POST" });
+      const res = await fetch("/api/draw/spin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ allowRepeat }),
+      });
       const data = await res.json().catch(() => ({}));
-
-      if (res.status === 401) {
-        router.replace("/login");
-        return;
-      }
 
       if (!res.ok) {
         setError(data?.error || "Barabanni aylantirishda xatolik yuz berdi.");
@@ -226,17 +222,6 @@ export function LuckyDrumDashboard({
     spinLockRef.current = false;
   }
 
-  async function handleLogout() {
-    if (loggingOut) return;
-    setLoggingOut(true);
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-    } finally {
-      router.replace("/login");
-      router.refresh();
-    }
-  }
-
   return (
     <div className="min-h-dvh w-full flex flex-col">
       {/* Top Luxury Navigation Bar */}
@@ -267,17 +252,7 @@ export function LuckyDrumDashboard({
               className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/35 bg-slate-900/80 px-3 py-2 text-xs sm:text-sm font-semibold text-amber-200 hover:bg-amber-500/15 disabled:opacity-50 transition cursor-pointer"
             >
               <Settings2 className="w-4 h-4 text-amber-400" />
-              <span className="hidden sm:inline">Sovg&apos;alar</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              disabled={loggingOut}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/80 px-3 py-2 text-xs sm:text-sm font-medium text-slate-300 hover:text-white hover:border-rose-500/40 hover:bg-rose-950/40 transition cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-              <span className="hidden sm:inline">Chiqish</span>
+              <span>Sovg&apos;alar</span>
             </button>
           </div>
         </div>
@@ -334,6 +309,22 @@ export function LuckyDrumDashboard({
                     <span>SPIN</span>
                   </>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAllowRepeat((prev) => !prev)}
+                disabled={isSpinning || isRequestingSpin}
+                className={`inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-medium transition cursor-pointer ${
+                  allowRepeat
+                    ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
+                    : "border-slate-700/70 bg-slate-900/70 text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Repeat className="w-3.5 h-3.5" />
+                <span>
+                  Takroriy tanlov: {allowRepeat ? "Yoqilgan" : "O'chirilgan"}
+                </span>
               </button>
 
               {activePrizes.length === 0 && (

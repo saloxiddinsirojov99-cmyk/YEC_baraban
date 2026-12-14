@@ -1,18 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromCookies } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { resolveVisitorSession } from "@/lib/visitor-session";
 
 export async function GET() {
-  const session = await getSessionFromCookies();
-  if (!session) {
-    return NextResponse.json({ error: "Avtorizatsiya talab qilinadi." }, { status: 401 });
-  }
+  const { sessionId, cookieOptions } = await resolveVisitorSession();
 
   const prizes = await prisma.prize.findMany({
+    where: { sessionId },
     orderBy: { createdAt: "asc" },
   });
 
-  return NextResponse.json({ prizes });
+  const response = NextResponse.json({ prizes });
+  if (cookieOptions) response.cookies.set(cookieOptions);
+  return response;
 }
 
 interface PrizeInput {
@@ -21,10 +21,7 @@ interface PrizeInput {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getSessionFromCookies();
-  if (!session) {
-    return NextResponse.json({ error: "Avtorizatsiya talab qilinadi." }, { status: 401 });
-  }
+  const { sessionId, cookieOptions } = await resolveVisitorSession();
 
   try {
     const body = await request.json().catch(() => null);
@@ -40,7 +37,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Kamida bitta sovg'a kiriting." }, { status: 400 });
     }
 
-    const validated: { name: string; initialCount: number; remainingCount: number }[] = [];
+    const validated: {
+      sessionId: string;
+      name: string;
+      initialCount: number;
+      remainingCount: number;
+    }[] = [];
+
     for (const item of rawItems) {
       const name = typeof item?.name === "string" ? item.name.trim() : "";
       const count = Number(item?.count);
@@ -57,6 +60,7 @@ export async function POST(request: NextRequest) {
         );
       }
       validated.push({
+        sessionId,
         name,
         initialCount: count,
         remainingCount: count,
@@ -67,7 +71,9 @@ export async function POST(request: NextRequest) {
       validated.map((data) => prisma.prize.create({ data }))
     );
 
-    return NextResponse.json({ prizes: created }, { status: 201 });
+    const response = NextResponse.json({ prizes: created }, { status: 201 });
+    if (cookieOptions) response.cookies.set(cookieOptions);
+    return response;
   } catch (error) {
     console.error("Create prize error:", error);
     return NextResponse.json({ error: "Sovg'a qo'shishda xatolik." }, { status: 500 });

@@ -7,28 +7,26 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model Admin {
-  id           String @id @default(cuid())
-  phone        String @unique
-  passwordHash String
-}
-
 model Prize {
   id             String        @id @default(cuid())
+  sessionId      String        @default("default")
   name           String
   initialCount   Int
   remainingCount Int
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   drawHistories  DrawHistory[]
+
+  @@index([sessionId, createdAt])
 }
 
 model DrawHistory {
   id                String   @id @default(cuid())
+  sessionId         String   @default("default")
   prizeId           String?
   prize             Prize?   @relation(fields: [prizeId], references: [id], onDelete: SetNull)
   prizeNameSnapshot String
   createdAt         DateTime @default(now())
 
-  @@index([createdAt(sort: Desc)])
+  @@index([sessionId, createdAt(sort: Desc)])
 }

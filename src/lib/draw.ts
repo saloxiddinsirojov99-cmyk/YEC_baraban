@@ -30,13 +30,17 @@ interface LockedPrizeRow {
   remainingCount: number;
 }
 
-export async function executeAtomicSpin(prisma: PrismaClient): Promise<SpinResult> {
+export async function executeAtomicSpin(
+  prisma: PrismaClient,
+  sessionId: string,
+  allowRepeat = false
+): Promise<SpinResult> {
   return prisma.$transaction(async (tx) => {
-    // Lock active prize rows to guarantee serializability under concurrent spin requests
+    // Lock active prize rows for THIS visitor session only
     const activePrizes = await tx.$queryRaw<LockedPrizeRow[]>`
       SELECT "id", "name", "initialCount", "remainingCount"
       FROM "Prize"
-      WHERE "remainingCount" > 0
+      WHERE "sessionId" = ${sessionId} AND "remainingCount" > 0
       ORDER BY "createdAt" ASC
       FOR UPDATE
     `;
@@ -49,14 +53,16 @@ export async function executeAtomicSpin(prisma: PrismaClient): Promise<SpinResul
     const winnerIndex = crypto.randomInt(0, activePrizes.length);
     const chosen = activePrizes[winnerIndex];
 
-    const updated = await tx.prize.update({
-      where: { id: chosen.id },
-      data: {
-        remainingCount: {
-          decrement: 1,
-        },
-      },
-    });
+    const updated = allowRepeat
+      ? chosen
+      : await tx.prize.update({
+          where: { id: chosen.id },
+          data: {
+            remainingCount: {
+              decrement: 1,
+            },
+          },
+        });
 
     if (updated.remainingCount < 0) {
       throw new NoPrizesAvailableError("Sovg'a soni tugagan");
@@ -64,6 +70,7 @@ export async function executeAtomicSpin(prisma: PrismaClient): Promise<SpinResul
 
     const history = await tx.drawHistory.create({
       data: {
+        sessionId,
         prizeId: updated.id,
         prizeNameSnapshot: updated.name,
       },

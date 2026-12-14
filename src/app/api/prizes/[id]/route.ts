@@ -1,15 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromCookies } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { resolveVisitorSession } from "@/lib/visitor-session";
 
 export async function PUT(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromCookies();
-  if (!session) {
-    return NextResponse.json({ error: "Avtorizatsiya talab qilinadi." }, { status: 401 });
-  }
+  const { sessionId, cookieOptions } = await resolveVisitorSession();
 
   try {
     const { id } = await context.params;
@@ -18,7 +15,9 @@ export async function PUT(
       return NextResponse.json({ error: "Noto'g'ri ma'lumot." }, { status: 400 });
     }
 
-    const existing = await prisma.prize.findUnique({ where: { id } });
+    const existing = await prisma.prize.findFirst({
+      where: { id, sessionId },
+    });
     if (!existing) {
       return NextResponse.json({ error: "Sovg'a topilmadi." }, { status: 404 });
     }
@@ -52,11 +51,13 @@ export async function PUT(
     }
 
     const updated = await prisma.prize.update({
-      where: { id },
+      where: { id: existing.id },
       data,
     });
 
-    return NextResponse.json({ prize: updated });
+    const response = NextResponse.json({ prize: updated });
+    if (cookieOptions) response.cookies.set(cookieOptions);
+    return response;
   } catch (error) {
     console.error("Update prize error:", error);
     return NextResponse.json({ error: "Sovg'ani yangilashda xatolik." }, { status: 500 });
@@ -67,20 +68,21 @@ export async function DELETE(
   _request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromCookies();
-  if (!session) {
-    return NextResponse.json({ error: "Avtorizatsiya talab qilinadi." }, { status: 401 });
-  }
+  const { sessionId, cookieOptions } = await resolveVisitorSession();
 
   try {
     const { id } = await context.params;
-    const existing = await prisma.prize.findUnique({ where: { id } });
+    const existing = await prisma.prize.findFirst({
+      where: { id, sessionId },
+    });
     if (!existing) {
       return NextResponse.json({ error: "Sovg'a topilmadi." }, { status: 404 });
     }
 
-    await prisma.prize.delete({ where: { id } });
-    return NextResponse.json({ ok: true });
+    await prisma.prize.delete({ where: { id: existing.id } });
+    const response = NextResponse.json({ ok: true });
+    if (cookieOptions) response.cookies.set(cookieOptions);
+    return response;
   } catch (error) {
     console.error("Delete prize error:", error);
     return NextResponse.json({ error: "Sovg'ani o'chirishda xatolik." }, { status: 500 });
